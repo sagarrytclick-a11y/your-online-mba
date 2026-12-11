@@ -1,9 +1,13 @@
 import mongoose from "mongoose";
 
-const MONGODB_URI = process.env.MONGODB_URI!;
-
-if (!MONGODB_URI) {
-  throw new Error("Please define MONGODB_URI in .env");
+function getMongoUri() {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    // Checked lazily so `next build` (and CI without `.env`) can collect route
+    // metadata; at runtime the Worker env must provide this secret.
+    throw new Error("Please define MONGODB_URI in .env");
+  }
+  return uri;
 }
 
 let cached = global._mongoose;
@@ -20,7 +24,7 @@ export async function connectDB() {
       serverSelectionTimeoutMS: 5000,
     };
     cached.promise = mongoose
-      .connect(MONGODB_URI, opts)
+      .connect(getMongoUri(), opts)
       .then((m) => m.connection || m)
       .catch((err) => {
         // Allow a later request to retry instead of caching a rejected promise

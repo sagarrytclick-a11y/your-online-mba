@@ -1,6 +1,38 @@
+import dns from "node:dns";
 import nodemailer from "nodemailer";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * nodemailer resolves the SMTP hostname itself and then connects to the IP.
+ * On Cloudflare Workers the TLS socket needs the original hostname for SNI and
+ * certificate verification, otherwise Gmail's certificate is checked against
+ * the IP and the handshake fails. Returning the hostname from the IPv4 resolver
+ * (and no IPv6 results) keeps a single hostname address, so nodemailer dials the
+ * hostname and workerd resolves it internally.
+ */
+const isCloudflareWorkers =
+  typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+let dnsPatched = false;
+
+function patchDnsForWorkers() {
+  if (dnsPatched || !isCloudflareWorkers) return;
+  dnsPatched = true;
+
+  const resolver = dns.Resolver?.prototype as
+    | {
+        resolve4: (hostname: string, callback: (err: Error | null, addresses: string[]) => void) => void;
+        resolve6: (hostname: string, callback: (err: Error | null, addresses: string[]) => void) => void;
+      }
+    | undefined;
+
+  if (!resolver) return;
+
+  resolver.resolve4 = (hostname, callback) => callback(null, [hostname]);
+  resolver.resolve6 = (_hostname, callback) => callback(null, []);
+}
+
+patchDnsForWorkers();
 
 /** Parse comma / semicolon separated emails from env */
 export function parseEmailList(raw?: string | null): string[] {
